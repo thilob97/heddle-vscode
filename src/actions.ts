@@ -9,7 +9,7 @@ import { actor, type HeddleDeps } from "./deps";
 import { EMPTY_FILTERS, acceptArgs, dropArgs, rejectArgs, wakeArgs } from "./model";
 import type { InboxEntry, Roster } from "./types";
 
-export interface WriteOutcome {
+interface WriteOutcome {
   ok: boolean;
   code: number;
   stdout: string;
