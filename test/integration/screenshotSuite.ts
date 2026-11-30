@@ -71,6 +71,7 @@ export async function run(): Promise<void> {
   await delay(600);
 
   await vscode.commands.executeCommand("workbench.view.extension.heddle");
+  await vscode.commands.executeCommand("heddle.inbox.focus");
   await waitFor(
     "Layout für die Seitenleiste",
     () => fs.existsSync(path.join(stateDir, "layout")),
@@ -79,7 +80,8 @@ export async function run(): Promise<void> {
   for (let i = 0; i < 4; i += 1) {
     await vscode.commands.executeCommand("workbench.action.increaseViewSize");
   }
-  await delay(700);
+  await vscode.commands.executeCommand("heddle.refresh");
+  await delay(1_200);
   await stage("sidebar");
 
   await vscode.commands.executeCommand("workbench.action.closeSidebar");

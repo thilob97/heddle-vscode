@@ -93,13 +93,18 @@ function button(label: string, className = "tk-button"): HTMLButtonElement {
   return node;
 }
 
-function row(label: string, value: string, extra?: HTMLElement): HTMLElement {
+// `null` blendet die Wertzeile aus: Felder mit Select oder Eingabe zeigen nur
+// die Beschriftung und das Steuerelement. Leere Textfelder (Branch, Worktree)
+// behalten dagegen den Gedankenstrich als Leerwert.
+function row(label: string, value: string | null, extra?: HTMLElement): HTMLElement {
   const line = el("div", "tk-field");
   line.append(el("span", "tk-field-label", label));
-  const content = el("span", "tk-field-value");
-  content.textContent = value || "—";
-  if (value) content.title = value;
-  line.append(content);
+  if (value !== null) {
+    const content = el("span", "tk-field-value");
+    content.textContent = value || "—";
+    if (value) content.title = value;
+    line.append(content);
+  }
   if (extra) line.append(extra);
   return line;
 }
@@ -412,7 +417,7 @@ function renderSide(ticket: Ticket, next: StateMessage): void {
       post({ type: "setStatus", status: statusSelect.value });
     }
   });
-  sideBox.append(row("Status", "", statusSelect));
+  sideBox.append(row("Status", null, statusSelect));
 
   const team = teamOfRepo(next.roster, ticket.repo);
   const names = new Set<string>();
@@ -433,7 +438,7 @@ function renderSide(ticket: Ticket, next: StateMessage): void {
   }
   assignee.disabled = !!busy.setAssignee;
   assignee.addEventListener("change", () => post({ type: "setAssignee", name: assignee.value }));
-  sideBox.append(row("Zuständig", "", assignee));
+  sideBox.append(row("Zuständig", null, assignee));
 
   const repoButton = button("Ändern…", "tk-link");
   repoButton.disabled = !!busy.chooseRepo;
@@ -454,7 +459,7 @@ function renderSide(ticket: Ticket, next: StateMessage): void {
       base.blur();
     }
   });
-  sideBox.append(row("Basis", "", base));
+  sideBox.append(row("Basis", null, base));
 
   for (const [label, value] of [
     ["Branch", ticket.branch ?? ""],
