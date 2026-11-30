@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatCost, normalizeFilters, normalizeRoster, roleClass } from "../src/boardData";
+import { formatCost, normalizeFilters, normalizeRoster, parseBoardCommand, roleClass } from "../src/boardData";
 import type { Roster } from "../src/types";
 
 const roster: Roster = {
@@ -54,4 +54,25 @@ test("formatCost folgt dem Lesemodell", () => {
   assert.equal(formatCost(12.345), "$12.35");
   assert.equal(formatCost(null), "—");
   assert.equal(formatCost(Number.NaN), "—");
+});
+
+test("parseBoardCommand lässt nur bekannte Nachrichten durch", () => {
+  assert.deepEqual(parseBoardCommand({ type: "ready" }), { type: "ready" });
+  assert.deepEqual(parseBoardCommand({ type: "refresh" }), { type: "refresh" });
+  assert.deepEqual(parseBoardCommand({ type: "openTicket", id: "T-1" }), { type: "openTicket", id: "T-1" });
+  assert.equal(parseBoardCommand({ type: "openTicket" }), null);
+  assert.equal(parseBoardCommand({ type: "openTicket", id: 7 }), null);
+  assert.equal(parseBoardCommand({ type: "startProcess", id: "T-1" }), null);
+  assert.equal(parseBoardCommand("ready"), null);
+  assert.equal(parseBoardCommand(null), null);
+});
+
+test("parseBoardCommand filtert Filterfelder", () => {
+  assert.deepEqual(
+    parseBoardCommand({ type: "filters", filters: { fabric: "f", repo: 3, includeDropped: true, extra: "x" } }),
+    { type: "filters", filters: { fabric: "f", includeDropped: true } },
+  );
+  assert.equal(parseBoardCommand({ type: "filters", filters: {} }), null);
+  assert.equal(parseBoardCommand({ type: "filters", filters: "alle" }), null);
+  assert.equal(parseBoardCommand({ type: "filters" }), null);
 });

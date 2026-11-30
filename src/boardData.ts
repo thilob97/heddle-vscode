@@ -44,3 +44,38 @@ export function formatCost(value: number | null | undefined): string {
   if (value > 0) return `$${value.toFixed(4)}`;
   return "$0.00";
 }
+
+/** Geprüfte Nachricht der Board-Webview; Unbekanntes wird verworfen. */
+export type BoardCommand =
+  | { type: "ready" }
+  | { type: "newTicket" }
+  | { type: "refresh" }
+  | { type: "openTicket"; id: string }
+  | { type: "filters"; filters: Partial<Filters> };
+
+export function parseBoardCommand(value: unknown): BoardCommand | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  switch (raw.type) {
+    case "ready":
+      return { type: "ready" };
+    case "newTicket":
+      return { type: "newTicket" };
+    case "refresh":
+      return { type: "refresh" };
+    case "openTicket":
+      return typeof raw.id === "string" && raw.id ? { type: "openTicket", id: raw.id } : null;
+    case "filters": {
+      if (!raw.filters || typeof raw.filters !== "object") return null;
+      const source = raw.filters as Record<string, unknown>;
+      const filters: Partial<Filters> = {};
+      for (const key of ["fabric", "team", "repo", "search"] as const) {
+        if (typeof source[key] === "string") filters[key] = source[key];
+      }
+      if (typeof source.includeDropped === "boolean") filters.includeDropped = source.includeDropped;
+      return Object.keys(filters).length ? { type: "filters", filters } : null;
+    }
+    default:
+      return null;
+  }
+}

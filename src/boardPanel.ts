@@ -6,50 +6,10 @@ import * as crypto from "node:crypto";
 import * as vscode from "vscode";
 
 import { doneLimit, type HeddleDeps } from "./deps";
-import type { Filters } from "./model";
+import { parseBoardCommand, type BoardCommand } from "./boardData";
 import { EMPTY_ROSTER } from "./state";
 
 const VIEW_TYPE = "heddle.board";
-
-/** Bekannte Nachrichten der Webview; alles andere wird ignoriert. */
-type BoardMessage =
-  | { type: "ready" }
-  | { type: "openTicket"; id: string }
-  | { type: "newTicket" }
-  | { type: "refresh" }
-  | { type: "filters"; filters: Partial<Filters> };
-
-function readFilters(value: unknown): Partial<Filters> | null {
-  if (!value || typeof value !== "object") return null;
-  const raw = value as Record<string, unknown>;
-  const filters: Partial<Filters> = {};
-  for (const key of ["fabric", "team", "repo", "search"] as const) {
-    if (typeof raw[key] === "string") filters[key] = raw[key];
-  }
-  if (typeof raw.includeDropped === "boolean") filters.includeDropped = raw.includeDropped;
-  return Object.keys(filters).length ? filters : null;
-}
-
-function readMessage(value: unknown): BoardMessage | null {
-  if (!value || typeof value !== "object") return null;
-  const raw = value as Record<string, unknown>;
-  switch (raw.type) {
-    case "ready":
-      return { type: "ready" };
-    case "newTicket":
-      return { type: "newTicket" };
-    case "refresh":
-      return { type: "refresh" };
-    case "openTicket":
-      return typeof raw.id === "string" && raw.id ? { type: "openTicket", id: raw.id } : null;
-    case "filters": {
-      const filters = readFilters(raw.filters);
-      return filters ? { type: "filters", filters } : null;
-    }
-    default:
-      return null;
-  }
-}
 
 function pageHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
   const styleUri = webview.asWebviewUri(
@@ -121,7 +81,7 @@ export class BoardPanel {
 
     this.disposables.push(
       this.panel.webview.onDidReceiveMessage((value: unknown) => {
-        void this.handle(readMessage(value));
+        void this.handle(parseBoardCommand(value));
       }),
       this.panel.onDidChangeViewState(() => {
         if (this.panel.visible) this.postState();
@@ -131,7 +91,7 @@ export class BoardPanel {
     );
   }
 
-  private async handle(message: BoardMessage | null): Promise<void> {
+  private async handle(message: BoardCommand | null): Promise<void> {
     if (!message || this.disposed) return;
     switch (message.type) {
       case "ready":
