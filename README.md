@@ -62,6 +62,44 @@ Bildschirmaufnahme-Berechtigung und funktioniert auch unter `xvfb`. Voraussetzun
 ist ein heddle-Binary wie bei den Integrationstests (`HEDDLE_TEST_BINARY` oder
 `../heddle/bin/heddle`).
 
+## Videos
+
+Die kurzen Aufnahmen (rund 10 Sekunden) zeigen dieselben Abläufe in Bewegung.
+Sie entstehen wie die Screenshots in einem echten VS Code mit synthetischen
+Daten. Neben dem eingebetteten WebP liegt jeweils eine MP4-Datei (H.264) zum
+Herunterladen.
+
+**Vom Board ins Ticket bis zur Abnahme** – Karte „Ladezustand im Dashboard“
+öffnen, Änderungen ansehen; erst danach wird „Abnehmen“ aktiv.
+
+![Board, Ticket und freigeschaltete Abnahme](docs/videos/board-ticket.webp)
+
+[MP4 herunterladen](docs/videos/board-ticket.mp4)
+
+**Kommentar tippen** – Kommentar im Verlauf schreiben und senden.
+
+![Kommentar im Ticket tippen und senden](docs/videos/kommentar.webp)
+
+[MP4 herunterladen](docs/videos/kommentar.mp4)
+
+**Neues Ticket** – Satz eingeben, anlegen; das Ticket erscheint danach im Board
+und in der Seitenleiste.
+
+![Neues Ticket anlegen und im Board wiederfinden](docs/videos/neues-ticket.webp)
+
+[MP4 herunterladen](docs/videos/neues-ticket.mp4)
+
+Neu erzeugen lassen sich die Videos mit Docker (Image
+`jrottenberg/ffmpeg:6.0-alpine`):
+
+```sh
+npm run videos
+```
+
+Das Skript nimmt die Flows über CDP als Einzelbilder auf und wandelt sie mit
+ffmpeg in Docker zu animiertem WebP und MP4. Auch dabei bleiben das echte
+`~/.local/share/heddle` und `~/.local/bin/heddle` unberührt.
+
 ## Voraussetzungen
 
 - VS Code ≥ 1.90.
