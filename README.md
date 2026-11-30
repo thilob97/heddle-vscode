@@ -103,6 +103,7 @@ Voraussetzung ist ein heddle-Binary mit `events`:
 
 ```sh
 cd ../heddle
+mkdir -p bin
 go build -o bin/heddle ./cmd/heddle
 cd ../heddle-vscode
 npm run test:integration

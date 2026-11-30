@@ -63,6 +63,7 @@ jobs:
         shell: bash
         working-directory: heddle
         run: |
+          mkdir -p bin
           if [ "$RUNNER_OS" = "Windows" ]; then
             go build -o bin/heddle.exe ./cmd/heddle
           else
