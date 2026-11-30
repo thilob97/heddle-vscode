@@ -1,16 +1,27 @@
-// Aktivierung: Ausgabekanal, Statusleiste, Binary-Suche, Zustand und Befehle.
+// Aktivierung: Ausgabekanal, Statusleiste, Binary-Suche, Zustand, TreeViews
+// und alle Befehle. Die Panels liegen in eigenen Modulen.
 
 import * as vscode from "vscode";
 
+import * as actions from "./actions";
 import { resolveBinary } from "./binary";
+import { showBoard } from "./boardPanel";
 import { Heddle } from "./cli";
+import type { HeddleDeps } from "./deps";
+import { filtersDescription } from "./filters";
+import { InboxProvider } from "./inboxView";
+import { showNewTicket } from "./newTicketPanel";
 import { HeddleState } from "./state";
+import { disposeTicketPanel, showTicket } from "./ticketPanel";
+import { TicketsProvider } from "./ticketsView";
+import type { InboxEntry } from "./types";
 
 const INSTALL_URL = "https://github.com/thilob97/heddle#installation";
 
 let state: HeddleState | undefined;
 let status: vscode.StatusBarItem | undefined;
 let warnedMissingBinary = false;
+let lastTicketId = "";
 
 function updateStatus(): void {
   if (!status) return;
@@ -75,6 +86,162 @@ function registerBaseCommands(output: vscode.OutputChannel, context: vscode.Exte
   );
 }
 
+/** TreeItem aus dem Kontextmenü, ein String oder ein Befehlsargument. */
+function ticketIdOf(arg: unknown): string {
+  if (typeof arg === "string") return arg.trim();
+  if (arg && typeof arg === "object") {
+    const record = arg as Record<string, unknown>;
+    if (typeof record.ticketId === "string") return record.ticketId;
+    const entry = record.entry as { ticket?: unknown } | undefined;
+    if (entry && typeof entry.ticket === "string") return entry.ticket;
+  }
+  return "";
+}
+
+function inboxEntryOf(arg: unknown): InboxEntry | null {
+  if (!arg || typeof arg !== "object") return null;
+  const entry = (arg as Record<string, unknown>).entry;
+  if (entry && typeof entry === "object") return entry as InboxEntry;
+  return null;
+}
+
+interface OpenOptions {
+  review?: boolean;
+  focusCard?: string;
+}
+
+function openOptionsOf(arg: unknown): OpenOptions {
+  if (!arg || typeof arg !== "object" || Array.isArray(arg)) return {};
+  const record = arg as Record<string, unknown>;
+  const focus = typeof record.focusCard === "string" ? record.focusCard : "";
+  return { review: record.review === true, focusCard: focus || undefined };
+}
+
+function openSelected(deps: HeddleDeps, id: string, opts: OpenOptions): void {
+  lastTicketId = id;
+  showTicket(deps, id, opts);
+}
+
+async function pickTicket(
+  rows: { id: string; title: string; description: string }[],
+): Promise<string | null> {
+  const picked = await vscode.window.showQuickPick(
+    rows.map((row) => ({ label: `${row.id} · ${row.title}`, description: row.description, id: row.id })),
+    { title: "Ticket öffnen", placeHolder: "Ticket wählen", matchOnDescription: true },
+  );
+  return picked?.id ?? null;
+}
+
+function registerCommands(
+  deps: HeddleDeps,
+  views: { inbox: vscode.TreeView<vscode.TreeItem>; tickets: vscode.TreeView<vscode.TreeItem> },
+  inbox: InboxProvider,
+  tickets: TicketsProvider,
+): void {
+  const { context } = deps;
+  const register = (command: string, handler: (...args: unknown[]) => unknown): void => {
+    context.subscriptions.push(vscode.commands.registerCommand(command, handler));
+  };
+
+  const refreshViews = (): void => {
+    inbox.refresh();
+    tickets.refresh();
+    const snapshot = deps.state.snapshot;
+    const count = inbox.count;
+    views.inbox.badge = count > 0 ? { value: count, tooltip: `${count} im Posteingang` } : undefined;
+    views.inbox.message = inbox.message;
+    views.tickets.description = filtersDescription(deps.state.filters);
+    views.tickets.message =
+      deps.state.error && !snapshot ? deps.state.error : undefined;
+    updateStatus();
+  };
+  refreshViews();
+  context.subscriptions.push(deps.state.onDidChange(refreshViews));
+
+  register("heddle.openBoard", () => showBoard(deps));
+
+  register("heddle.newTicket", () => showNewTicket(deps));
+
+  register("heddle.openTicket", (arg?: unknown, opts?: unknown) => {
+    let id = ticketIdOf(arg);
+    const options = openOptionsOf(opts);
+    const run = async (): Promise<void> => {
+      if (!id) {
+        const rows = (deps.state.snapshot?.tickets ?? [])
+          .filter((ticket) => ticket.status !== "done" && ticket.status !== "dropped")
+          .map((ticket) => ({
+            id: ticket.id,
+            title: ticket.title,
+            description: [ticket.status, ticket.assignee ?? "", ticket.repo ?? ""]
+              .filter(Boolean)
+              .join(" · "),
+          }));
+        const picked = await pickTicket(rows);
+        if (!picked) return;
+        id = picked;
+      }
+      openSelected(deps, id, options);
+    };
+    void run();
+  });
+
+  register("heddle.reviewTicket", (arg?: unknown) => {
+    const run = async (): Promise<void> => {
+      const entry = inboxEntryOf(arg);
+      const id = entry ? String(entry.ticket ?? "") : ticketIdOf(arg);
+      if (id) {
+        const focusCard = entry ? String(entry.proposal ?? "") : "";
+        openSelected(deps, id, { review: true, focusCard: focusCard || undefined });
+        return;
+      }
+      const rows = (deps.state.snapshot?.tickets ?? [])
+        .filter((ticket) => ticket.status === "review")
+        .map((ticket) => ({
+          id: ticket.id,
+          title: ticket.title,
+          description: [ticket.assignee ?? "", ticket.repo ?? ""].filter(Boolean).join(" · "),
+        }));
+      const picked = await pickTicket(rows);
+      if (picked) openSelected(deps, picked, { review: true });
+    };
+    void run();
+  });
+
+  register("heddle.filterTickets", () => actions.pickFilters(deps));
+  register("heddle.clearFilters", () => actions.clearFilters(deps));
+
+  const withId =
+    (run: (id: string) => Promise<void>) =>
+    (arg?: unknown): void => {
+      const id = ticketIdOf(arg) || lastTicketId;
+      if (!id) return;
+      void run(id);
+    };
+
+  register("heddle.acceptTicket", withId((id) => actions.acceptTicket(deps, id)));
+  register("heddle.rejectTicket", withId((id) => actions.rejectTicket(deps, id)));
+  register("heddle.dropTicket", withId((id) => actions.dropTicket(deps, id)));
+  register("heddle.verifyTicket", withId((id) => actions.verifyTicket(deps, id)));
+  register("heddle.dispatchTicket", withId((id) => actions.dispatchTicket(deps, id)));
+  register("heddle.wakeAgent", withId((id) => actions.wakeTicket(deps, id)));
+  register("heddle.openWorktree", withId((id) => actions.openWorktree(deps, id)));
+  register("heddle.openRepo", withId((id) => actions.openRepo(deps, id)));
+
+  register("heddle.inboxDecideAccept", (arg?: unknown) =>
+    actions.inboxDecision(deps, inboxEntryOf(arg), true),
+  );
+  register("heddle.inboxDecideReject", (arg?: unknown) =>
+    actions.inboxDecision(deps, inboxEntryOf(arg), false),
+  );
+  register("heddle.inboxLessonAccept", (arg?: unknown) =>
+    actions.inboxLesson(deps, inboxEntryOf(arg), true),
+  );
+  register("heddle.inboxLessonReject", (arg?: unknown) =>
+    actions.inboxLesson(deps, inboxEntryOf(arg), false),
+  );
+  register("heddle.inboxRetry", (arg?: unknown) => actions.inboxRetry(deps, inboxEntryOf(arg)));
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Heddle");
   context.subscriptions.push(output);
@@ -90,6 +257,17 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const binary = resolveBinary(vscode.workspace.getConfiguration("heddle").get<string>("binary", ""));
   if (!binary) {
+    const inbox = new InboxProvider(null);
+    const tickets = new TicketsProvider(null);
+    const inboxView = vscode.window.createTreeView("heddle.inbox", {
+      treeDataProvider: inbox,
+      showCollapseAll: true,
+    });
+    const ticketsView = vscode.window.createTreeView("heddle.tickets", {
+      treeDataProvider: tickets,
+      showCollapseAll: true,
+    });
+    context.subscriptions.push(inboxView, ticketsView);
     updateStatus();
     void warnMissingBinary();
     return;
@@ -98,7 +276,21 @@ export function activate(context: vscode.ExtensionContext): void {
   const cli = new Heddle(binary, output);
   state = new HeddleState(cli, context);
   context.subscriptions.push(state);
-  state.onDidChange(updateStatus);
+  const deps: HeddleDeps = { context, state, heddle: cli };
+
+  const inbox = new InboxProvider(state);
+  const tickets = new TicketsProvider(state);
+  const inboxView = vscode.window.createTreeView("heddle.inbox", {
+    treeDataProvider: inbox,
+    showCollapseAll: true,
+  });
+  const ticketsView = vscode.window.createTreeView("heddle.tickets", {
+    treeDataProvider: tickets,
+    showCollapseAll: true,
+  });
+  context.subscriptions.push(inboxView, ticketsView);
+
+  registerCommands(deps, { inbox: inboxView, tickets: ticketsView }, inbox, tickets);
   updateStatus();
 
   void state.start().catch((error: unknown) => {
@@ -108,6 +300,7 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 export function deactivate(): void {
+  disposeTicketPanel();
   state?.dispose();
   state = undefined;
   status = undefined;
