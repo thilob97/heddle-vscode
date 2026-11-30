@@ -5,23 +5,45 @@ import * as vscode from "vscode";
 
 import * as actions from "./actions";
 import { resolveBinary } from "./binary";
-import { showBoard } from "./boardPanel";
+import { BoardPanel, showBoard } from "./boardPanel";
 import { Heddle } from "./cli";
 import type { HeddleDeps } from "./deps";
 import { filtersDescription } from "./filters";
 import { InboxProvider } from "./inboxView";
-import { showNewTicket } from "./newTicketPanel";
+import { NewTicketPanel, showNewTicket } from "./newTicketPanel";
 import { HeddleState } from "./state";
-import { disposeTicketPanel, showTicket } from "./ticketPanel";
+import { TicketPanel, disposeTicketPanel, showTicket } from "./ticketPanel";
 import { TicketsProvider } from "./ticketsView";
 import type { InboxEntry } from "./types";
 
 const INSTALL_URL = "https://github.com/thilob97/heddle#installation";
+const LOG_LIMIT = 2000;
 
 let state: HeddleState | undefined;
 let status: vscode.StatusBarItem | undefined;
 let warnedMissingBinary = false;
 let lastTicketId = "";
+let testApi: HeddleTestApi | undefined;
+
+/**
+ * Nur im Testmodus (`ExtensionMode.Test`) von `activate` zurückgegeben.
+ * Die Integrationstests brauchen Einblick in Zustand, Anbieter und Panels,
+ * weil die VS-Code-API keine TreeView-Inhalte oder Webview-Nachrichten von
+ * außen zugänglich macht.
+ */
+export interface HeddleTestApi {
+  readonly state: () => HeddleState | undefined;
+  readonly inbox: () => InboxProvider | null;
+  readonly tickets: () => TicketsProvider | null;
+  readonly outputLines: () => readonly string[];
+  readonly ticketPanel: () => { id: string; review: boolean; loaded: boolean } | null;
+  readonly boardOpen: () => boolean;
+  readonly newTicketOpen: () => boolean;
+  readonly dispatchTicket: (message: unknown) => Promise<void>;
+  readonly dispatchBoard: (message: unknown) => Promise<void>;
+  readonly dispatchNewTicket: (message: unknown) => Promise<void>;
+}
+
 
 function updateStatus(): void {
   if (!status) return;
@@ -242,9 +264,31 @@ function registerCommands(
   register("heddle.inboxRetry", (arg?: unknown) => actions.inboxRetry(deps, inboxEntryOf(arg)));
 }
 
-export function activate(context: vscode.ExtensionContext): void {
+export function activate(context: vscode.ExtensionContext): HeddleTestApi | undefined {
   const output = vscode.window.createOutputChannel("Heddle");
   context.subscriptions.push(output);
+  const lines: string[] = [];
+  const log = {
+    appendLine(line: string): void {
+      lines.push(line);
+      if (lines.length > LOG_LIMIT) lines.shift();
+      output.appendLine(line);
+    },
+  };
+  let activeInbox: InboxProvider | null = null;
+  let activeTickets: TicketsProvider | null = null;
+  const bridge = (): HeddleTestApi => ({
+    state: () => state,
+    inbox: () => activeInbox,
+    tickets: () => activeTickets,
+    outputLines: () => lines,
+    ticketPanel: () => TicketPanel.openTicket,
+    boardOpen: () => BoardPanel.isOpen,
+    newTicketOpen: () => NewTicketPanel.isOpen,
+    dispatchTicket: (message) => TicketPanel.dispatch(message),
+    dispatchBoard: (message) => BoardPanel.dispatch(message),
+    dispatchNewTicket: (message) => NewTicketPanel.dispatch(message),
+  });
 
   status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   status.text = "$(checklist) Heddle";
@@ -268,12 +312,15 @@ export function activate(context: vscode.ExtensionContext): void {
       showCollapseAll: true,
     });
     context.subscriptions.push(inboxView, ticketsView);
+    activeInbox = inbox;
+    activeTickets = tickets;
     updateStatus();
     void warnMissingBinary();
-    return;
+    testApi = bridge();
+    return context.extensionMode === vscode.ExtensionMode.Test ? testApi : undefined;
   }
 
-  const cli = new Heddle(binary, output);
+  const cli = new Heddle(binary, log);
   state = new HeddleState(cli, context);
   context.subscriptions.push(state);
   const deps: HeddleDeps = { context, state, heddle: cli };
@@ -289,14 +336,19 @@ export function activate(context: vscode.ExtensionContext): void {
     showCollapseAll: true,
   });
   context.subscriptions.push(inboxView, ticketsView);
+  activeInbox = inbox;
+  activeTickets = tickets;
 
   registerCommands(deps, { inbox: inboxView, tickets: ticketsView }, inbox, tickets);
   updateStatus();
 
   void state.start().catch((error: unknown) => {
-    output.appendLine(error instanceof Error ? error.message : String(error));
+    log.appendLine(error instanceof Error ? error.message : String(error));
     updateStatus();
   });
+
+  testApi = bridge();
+  return context.extensionMode === vscode.ExtensionMode.Test ? testApi : undefined;
 }
 
 export function deactivate(): void {
@@ -304,4 +356,5 @@ export function deactivate(): void {
   state?.dispose();
   state = undefined;
   status = undefined;
+  testApi = undefined;
 }

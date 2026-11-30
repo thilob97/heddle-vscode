@@ -70,6 +70,17 @@ export class BoardPanel {
     BoardPanel.current?.panel.dispose();
   }
 
+  static get isOpen(): boolean {
+    return BoardPanel.current !== undefined;
+  }
+
+  /** Nur für Integrationstests: eine geprüfte Webview-Nachricht zustellen. */
+  static async dispatch(raw: unknown): Promise<void> {
+    const panel = BoardPanel.current;
+    if (!panel) return;
+    await panel.handle(parseBoardCommand(raw));
+  }
+
   private readonly disposables: vscode.Disposable[] = [];
   private disposed = false;
 

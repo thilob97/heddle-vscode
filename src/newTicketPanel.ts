@@ -71,6 +71,15 @@ export class NewTicketPanel {
     NewTicketPanel.current = new NewTicketPanel(deps);
   }
 
+  static get isOpen(): boolean {
+    return NewTicketPanel.current !== undefined;
+  }
+
+  /** Nur für Integrationstests: eine Webview-Nachricht zustellen. */
+  static async dispatch(raw: unknown): Promise<void> {
+    await NewTicketPanel.current?.receive(raw);
+  }
+
   private readonly panel: vscode.WebviewPanel;
   private readonly disposables: vscode.Disposable[] = [];
   private templates: Template[] = [];

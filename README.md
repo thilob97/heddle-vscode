@@ -89,5 +89,28 @@ npm run package  # schreibt heddle-vscode-0.1.0.vsix
 Die CI (`.github/workflows/ci.yml`) führt dieselben Schritte auf Ubuntu, macOS
 und Windows aus; ein Tag `v*` erzeugt zusätzlich einen Release mit der `.vsix`.
 
+### Integrationstests
+
+`npm run test:integration` startet ein echtes VS Code (`@vscode/test-electron`
+lädt es beim ersten Lauf herunter). Der Runner legt vorher ein Wegwerf-Repo und
+ein temporäres `HEDDLE_HOME` an, seedet Roster, Tickets, Review- und
+Inbox-Einträge über die heddle-CLI und setzt `heddle.binary` im Test-Workspace.
+Danach prüft die Suite Aktivierung, beide TreeViews, Board-, Ticket- und
+Neues-Ticket-Panel, den Schreibpfad über das Ticket-Panel sowie den Watcher
+nach einem externen `heddle comment`.
+
+Voraussetzung ist ein heddle-Binary mit `events`:
+
+```sh
+cd ../heddle
+go build -o bin/heddle ./cmd/heddle
+cd ../heddle-vscode
+npm run test:integration
+```
+
+`HEDDLE_TEST_BINARY` überschreibt den Pfad; `HEDDLE_TEST_KEEP=1` behält das
+temporäre Home. Die CI baut heddle aus `thilob97/heddle` und startet die Suite
+unter Linux mit `xvfb-run`.
+
 Für Handprüfungen niemals die echte Datenbank beschreiben: `HEDDLE_HOME` auf
 ein temporäres Verzeichnis setzen und ein Wegwerf-Repo anlegen.

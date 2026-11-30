@@ -1,5 +1,6 @@
 src/**
 test/**
+.vscode-test/**
 node_modules/**
 .github/**
 .gitignore

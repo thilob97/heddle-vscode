@@ -195,7 +195,7 @@ function htmlShell(webview: vscode.Webview, extensionUri: vscode.Uri): string {
 </html>`;
 }
 
-class TicketPanel implements vscode.Disposable {
+export class TicketPanel implements vscode.Disposable {
   private static current: TicketPanel | undefined;
 
   static show(deps: HeddleDeps, id: string, opts: { review?: boolean; focusCard?: string }): void {
@@ -217,6 +217,25 @@ class TicketPanel implements vscode.Disposable {
   static disposeCurrent(): void {
     this.current?.dispose();
     this.current = undefined;
+  }
+
+  /** Nur für Integrationstests: das offene Ticket-Panel. */
+  static get openTicket(): { id: string; review: boolean; loaded: boolean } | null {
+    const panel = this.current;
+    if (!panel) return null;
+    return {
+      id: panel.id,
+      review: panel.review,
+      loaded: panel.ticket !== null && panel.ticket.id === panel.id,
+    };
+  }
+
+  /** Nur für Integrationstests: eine geprüfte Webview-Nachricht zustellen. */
+  static async dispatch(raw: unknown): Promise<void> {
+    const panel = this.current;
+    if (!panel) return;
+    const message = parseTicketMessage(raw);
+    if (message) await panel.handle(message);
   }
 
   private readonly panel: vscode.WebviewPanel;
