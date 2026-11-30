@@ -281,6 +281,7 @@ function renderCards(ticket: Ticket, next: StateMessage): void {
   const cards = ticketCards(ticket, next.events);
   cardsBox.replaceChildren();
   cardsBox.hidden = cards.length === 0;
+  if (cards.length) cardsBox.append(el("h2", "tk-section-title", "Zu entscheiden"));
   for (const card of cards) cardsBox.append(proposalCard(card));
 }
 

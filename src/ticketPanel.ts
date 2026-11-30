@@ -100,6 +100,7 @@ const TICKET_CSS = `
 .tk-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
 .tk-danger.tk-button, .tk-button.tk-danger { background: transparent; border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
 .tk-cards { display: flex; flex-direction: column; gap: 8px; }
+.tk-section-title { font-size: 13px; font-weight: 600; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: var(--vscode-descriptionForeground); }
 .tk-card { border: 1px solid var(--vscode-widget-border, #444); border-left: 3px solid var(--vscode-charts-yellow); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .tk-card-accepted { border-left-color: var(--vscode-charts-green); }
 .tk-card-rejected { border-left-color: var(--vscode-charts-red); }
