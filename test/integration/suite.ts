@@ -229,8 +229,10 @@ test("Board, Ticket und Neues Ticket öffnen als Webview-Panels", async () => {
     const panel = api.ticketPanel();
     return panel?.id === "T-1" && panel.loaded;
   });
-  const ticketPanel = await waitFor("Ticket-Webview", () =>
-    webviewTabs().find((tab) => tabViewType(tab).includes("heddle.ticket")),
+  const ticketPanel = await waitFor("Ticket-Titel T-1", () =>
+    webviewTabs().find(
+      (tab) => tabViewType(tab).includes("heddle.ticket") && tab.label.includes("T-1"),
+    ),
   );
   assert.match(ticketPanel.label, /T-1/);
 
@@ -281,6 +283,10 @@ test("Kommentar und Status über das Ticket-Panel schreiben in die Datenbank", a
 });
 
 test("Neues Ticket aus dem Panel legt ein Ticket an und öffnet es", async () => {
+  if (!api.newTicketOpen()) {
+    await vscode.commands.executeCommand("heddle.newTicket");
+    await waitFor("Neues-Ticket-Panel", () => hasPanel("heddle.newTicket") && api.newTicketOpen());
+  }
   const sentence = "Drittes Ticket aus dem Panel";
   await api.dispatchNewTicket({
     type: "create",
@@ -414,6 +420,8 @@ export async function run(): Promise<void> {
       failures.push({ name: item.name, error });
       console.error(`not ok - ${item.name}`);
       console.error(error instanceof Error ? (error.stack ?? error.message) : error);
+      console.error(`Heddle-Ausgabe:\n${api.outputLines().slice(-25).join("\n")}`);
+      console.error(`Benachrichtigungen: ${JSON.stringify(notifications)}`);
     }
   }
 
