@@ -295,6 +295,9 @@ export class TicketPanel implements vscode.Disposable {
         if (decision === "cancel") return;
       }
       this.id = id;
+      this.ticket = null;
+      this.events = [];
+      this.rendered = { body: "", comments: {}, attachmentUris: {} };
       this.draftBody = null;
       this.dirtyTitle = false;
       this.diffFiles.clear();
