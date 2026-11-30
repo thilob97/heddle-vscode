@@ -647,6 +647,7 @@ function actionButton(action: Action, ticket: Ticket): HTMLButtonElement {
   const disabled = action.disabled || !!busy[action.id];
   const node = button(action.label, `tk-button tk-${action.kind}`);
   node.classList.add(`tk-action-${action.id}`);
+  if (busy[action.id]) node.classList.add("tk-loading");
   node.disabled = disabled;
   if (disabled) node.title = action.reason || "läuft…";
   else if (action.hint) node.title = action.hint;
@@ -1050,7 +1051,11 @@ window.addEventListener("message", (event: MessageEvent) => {
       break;
     }
     case "focus":
-      if (typeof message.proposal === "string") scrollToCard(message.proposal);
+      if (typeof message.proposal === "string") {
+        scrollToCard(message.proposal);
+      } else if (message.target === "changes") {
+        changesBox.scrollIntoView({ block: "start", behavior: "smooth" });
+      }
       break;
     case "draftRequest": {
       const requestId = Number(message.requestId);

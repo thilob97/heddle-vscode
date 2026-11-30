@@ -94,6 +94,8 @@ const TICKET_CSS = `
 .tk-button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 1px solid transparent; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
 .tk-button:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
 .tk-button:disabled { opacity: .5; cursor: default; }
+.tk-button.tk-loading::after { content: ""; display: inline-block; width: 10px; height: 10px; margin-left: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: tk-spin .7s linear infinite; }
+@keyframes tk-spin { to { transform: rotate(360deg); } }
 .tk-primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .tk-primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
 .tk-danger.tk-button, .tk-button.tk-danger { background: transparent; border-color: var(--vscode-errorForeground); color: var(--vscode-errorForeground); }
@@ -224,6 +226,7 @@ class TicketPanel implements vscode.Disposable {
   private id = "";
   private review = false;
   private focusCard = "";
+  private changesFocus = false;
   private ticket: Ticket | null = null;
   private events: EventRow[] = [];
   private changes: Diff | null = null;
@@ -308,13 +311,15 @@ class TicketPanel implements vscode.Disposable {
       this.ticket = loaded.ticket;
       this.events = loaded.events;
       this.error = "";
-      const showDiff = this.review && this.ticket.status === "review" && !!this.ticket.branch;
+      const showDiff = this.ticket.status === "review" && !!this.ticket.branch;
+      const focusChanges = this.review;
+      this.review = false;
       if (!showDiff && this.changes && this.changes.id !== id) {
         this.changes = null;
         this.proofUris = {};
       }
       this.computeRendered();
-      if (showDiff) await this.loadDiff(false);
+      if (showDiff) await this.loadDiff(focusChanges);
       if (seq !== this.loading || this.disposed) return;
       this.panel.title = `${this.ticket.id} · ${this.ticket.title}`;
       this.sendState();
@@ -426,6 +431,10 @@ class TicketPanel implements vscode.Disposable {
         this.sendState();
         if (this.changes) {
           this.send({ type: "diff", changes: this.changes, proofUris: this.proofUris });
+        }
+        if (this.changesFocus) {
+          this.send({ type: "focus", target: "changes" });
+          this.changesFocus = false;
         }
         if (this.focusCard) {
           this.send({ type: "focus", target: "cards", proposal: this.focusCard });
@@ -890,6 +899,11 @@ class TicketPanel implements vscode.Disposable {
       if (focus) {
         const head = String(changes.head ?? "");
         if (head) await this.deps.state.markSeen(ticket.id, head);
+        this.changesFocus = true;
+        if (this.webviewReady) {
+          this.send({ type: "focus", target: "changes" });
+          this.changesFocus = false;
+        }
       }
       this.sendState();
     } catch (error) {
