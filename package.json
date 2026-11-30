@@ -1,0 +1,175 @@
+{
+  "name": "heddle-vscode",
+  "displayName": "Heddle",
+  "description": "Tickets, Board und Posteingang der Heddle-Fabric in VS Code",
+  "version": "0.1.0",
+  "publisher": "thilob97",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/thilob97/heddle-vscode" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other"],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "check": "tsc --noEmit",
+    "test": "node --test --import tsx test/*.test.ts",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "dependencies": { "markdown-it": "^14.1.0", "dompurify": "^3.2.3" },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "heddle", "title": "Heddle", "icon": "media/heddle.svg" }
+      ]
+    },
+    "views": {
+      "heddle": [
+        { "id": "heddle.inbox", "name": "Posteingang" },
+        { "id": "heddle.tickets", "name": "Tickets" }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "heddle.tickets",
+        "contents": "Keine Tickets.\n[Neues Ticket](command:heddle.newTicket)"
+      }
+    ],
+    "configuration": {
+      "title": "Heddle",
+      "properties": {
+        "heddle.binary": {
+          "type": "string",
+          "default": "",
+          "description": "Pfad zur heddle-CLI; leer = PATH, dann ~/.local/bin/heddle."
+        },
+        "heddle.actor": {
+          "type": "string",
+          "default": "mensch",
+          "description": "Akteur für Schreibaktionen."
+        },
+        "heddle.pollInterval": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 1000,
+          "description": "Rückfall-Prüfung der Datenbank in Millisekunden."
+        },
+        "heddle.doneLimit": {
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "description": "Höchstens so viele fertige Tickets im Board."
+        }
+      }
+    },
+    "commands": [
+      { "command": "heddle.openBoard", "category": "Heddle", "title": "Board öffnen" },
+      { "command": "heddle.newTicket", "category": "Heddle", "title": "Neues Ticket" },
+      { "command": "heddle.refresh", "category": "Heddle", "title": "Aktualisieren" },
+      { "command": "heddle.openTicket", "category": "Heddle", "title": "Ticket öffnen" },
+      { "command": "heddle.reviewTicket", "category": "Heddle", "title": "Änderungen ansehen" },
+      { "command": "heddle.filterTickets", "category": "Heddle", "title": "Filter …" },
+      { "command": "heddle.clearFilters", "category": "Heddle", "title": "Filter zurücksetzen" },
+      { "command": "heddle.acceptTicket", "category": "Heddle", "title": "Abnehmen" },
+      { "command": "heddle.rejectTicket", "category": "Heddle", "title": "Zurück mit Feedback" },
+      { "command": "heddle.dropTicket", "category": "Heddle", "title": "Verwerfen" },
+      { "command": "heddle.verifyTicket", "category": "Heddle", "title": "Prüfen" },
+      { "command": "heddle.dispatchTicket", "category": "Heddle", "title": "Verteilen" },
+      { "command": "heddle.wakeAgent", "category": "Heddle", "title": "Agent wecken" },
+      { "command": "heddle.openWorktree", "category": "Heddle", "title": "Worktree öffnen" },
+      { "command": "heddle.openRepo", "category": "Heddle", "title": "Repo öffnen" },
+      { "command": "heddle.inboxDecideAccept", "category": "Heddle", "title": "Entscheidung übernehmen" },
+      { "command": "heddle.inboxDecideReject", "category": "Heddle", "title": "Entscheidung ablehnen" },
+      { "command": "heddle.inboxLessonAccept", "category": "Heddle", "title": "Lehre übernehmen" },
+      { "command": "heddle.inboxLessonReject", "category": "Heddle", "title": "Lehre verwerfen" },
+      { "command": "heddle.inboxRetry", "category": "Heddle", "title": "Erneut starten" },
+      { "command": "heddle.selectBinary", "category": "Heddle", "title": "heddle-Pfad wählen" },
+      { "command": "heddle.showOutput", "category": "Heddle", "title": "Ausgabe zeigen" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "heddle.newTicket", "when": "view == heddle.tickets", "group": "navigation@1" },
+        { "command": "heddle.openBoard", "when": "view == heddle.tickets", "group": "navigation@2" },
+        { "command": "heddle.filterTickets", "when": "view == heddle.tickets", "group": "navigation@3" },
+        { "command": "heddle.refresh", "when": "view == heddle.tickets", "group": "navigation@4" },
+        { "command": "heddle.refresh", "when": "view == heddle.inbox", "group": "navigation@1" }
+      ],
+      "view/item/context": [
+        {
+          "command": "heddle.reviewTicket",
+          "when": "viewItem == heddle.inbox.review",
+          "group": "inline@1"
+        },
+        {
+          "command": "heddle.inboxDecideAccept",
+          "when": "viewItem == heddle.inbox.decision",
+          "group": "inline@1"
+        },
+        {
+          "command": "heddle.inboxDecideReject",
+          "when": "viewItem == heddle.inbox.decision",
+          "group": "inline@2"
+        },
+        {
+          "command": "heddle.inboxLessonAccept",
+          "when": "viewItem == heddle.inbox.lesson",
+          "group": "inline@1"
+        },
+        {
+          "command": "heddle.inboxLessonReject",
+          "when": "viewItem == heddle.inbox.lesson",
+          "group": "inline@2"
+        },
+        {
+          "command": "heddle.inboxRetry",
+          "when": "viewItem == heddle.inbox.attention",
+          "group": "inline@1"
+        },
+        {
+          "command": "heddle.openWorktree",
+          "when": "viewItem =~ /^heddle.ticket\\./",
+          "group": "inline@1"
+        },
+        {
+          "command": "heddle.openRepo",
+          "when": "viewItem =~ /^heddle.ticket\\./",
+          "group": "inline@2"
+        }
+      ],
+      "commandPalette": [
+        { "command": "heddle.openBoard" },
+        { "command": "heddle.newTicket" },
+        { "command": "heddle.refresh" },
+        { "command": "heddle.openTicket" },
+        { "command": "heddle.reviewTicket" },
+        { "command": "heddle.filterTickets" },
+        { "command": "heddle.clearFilters" },
+        { "command": "heddle.selectBinary" },
+        { "command": "heddle.showOutput" },
+        { "command": "heddle.acceptTicket", "when": "false" },
+        { "command": "heddle.rejectTicket", "when": "false" },
+        { "command": "heddle.dropTicket", "when": "false" },
+        { "command": "heddle.verifyTicket", "when": "false" },
+        { "command": "heddle.dispatchTicket", "when": "false" },
+        { "command": "heddle.wakeAgent", "when": "false" },
+        { "command": "heddle.openWorktree", "when": "false" },
+        { "command": "heddle.openRepo", "when": "false" },
+        { "command": "heddle.inboxDecideAccept", "when": "false" },
+        { "command": "heddle.inboxDecideReject", "when": "false" },
+        { "command": "heddle.inboxLessonAccept", "when": "false" },
+        { "command": "heddle.inboxLessonReject", "when": "false" },
+        { "command": "heddle.inboxRetry", "when": "false" }
+      ]
+    }
+  }
+}
