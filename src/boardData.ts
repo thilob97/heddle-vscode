@@ -1,7 +1,7 @@
 // Reine Datenhilfen des Boards: Normalisierung der Webview-Nachrichten und
 // Anzeigewerte, die direkt testbar bleiben und kein DOM brauchen.
 
-import { EMPTY_FILTERS, type Filters } from "./model";
+import type { Filters } from "./model";
 import type { Roster } from "./types";
 
 export function normalizeFilters(raw: unknown): Filters {
