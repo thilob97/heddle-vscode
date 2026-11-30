@@ -24,6 +24,44 @@ Datenbankverbindung. Damit läuft sie auch in Remote-Fenstern und unter Windows.
 - **Prüfen, Verteilen, Wecken, Worktree/Repo öffnen** über Panel und
   Kontextmenü.
 
+## Screenshots
+
+Die Bilder zeigen eine Demo mit synthetischen Daten. Das Skript legt dafür ein
+temporäres `HEDDLE_HOME` und das Demo-Repo `/tmp/heddle-demo/aurora-web` an; das
+echte `~/.local/share/heddle` bleibt unberührt.
+
+**Seitenleiste** – Posteingang und Tickets als Baumansichten. Prüfungen, Fragen
+und Entscheidungen stehen oben, die Tickets sind nach Status gruppiert.
+
+![Heddle-Seitenleiste mit Posteingang und Tickets](docs/screenshots/seitenleiste.png)
+
+**Board** – fünf Spalten von Entwurf bis Fertig, Filter für Fabric, Team und
+Repo, Karten mit Zuständigem, Checks und Urteil.
+
+![Heddle-Board mit Tickets in allen Spalten](docs/screenshots/board.png)
+
+**Ticket in Prüfung** – Änderungen mit Dateien und Commits, Checks und Urteil;
+die Abnahme wird erst nach dem Ansehen des Diffs für den aktuellen HEAD aktiv.
+
+![Ticket in Prüfung mit Änderungen und Aktionen](docs/screenshots/ticket-pruefung.png)
+
+**Neues Ticket** – Satz, Vorlage oder GitHub-Issue, Repo-Auswahl und die Option,
+den Orchestrator sofort ausformulieren zu lassen.
+
+![Neues-Ticket-Panel mit Satz, Repo und Vorlagen](docs/screenshots/neues-ticket.png)
+
+Neu erzeugen lassen sich die Bilder mit:
+
+```sh
+npm run screenshots
+```
+
+Das Skript startet ein echtes VS Code über `@vscode/test-electron`, öffnet die
+Ansichten und nimmt sie über das Chrome DevTools Protocol auf. Es braucht keine
+Bildschirmaufnahme-Berechtigung und funktioniert auch unter `xvfb`. Voraussetzung
+ist ein heddle-Binary wie bei den Integrationstests (`HEDDLE_TEST_BINARY` oder
+`../heddle/bin/heddle`).
+
 ## Voraussetzungen
 
 - VS Code ≥ 1.90.

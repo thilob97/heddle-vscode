@@ -8,3 +8,5 @@ node_modules/**
 tsconfig.json
 esbuild.mjs
 package-lock.json
+scripts/**
+docs/**
