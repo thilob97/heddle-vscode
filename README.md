@@ -1,5 +1,7 @@
 # Heddle für VS Code
 
+<p align="center"><img src="media/heddle-logo.png" width="360" alt="heddle: türkiser Pixel-Planet mit Bernstein-Monden"></p>
+
 Tickets, Board und Posteingang der Heddle-Fabric in VS Code. Die Erweiterung
 ist eine zweite Ansichtsschicht auf den bestehenden `heddle`-Vertrag: sie liest
 und schreibt ausschließlich über die CLI, nie über `sqlite3` oder eine eigene
