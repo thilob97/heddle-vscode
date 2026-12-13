@@ -2,6 +2,11 @@
   "name": "heddle-vscode",
   "displayName": "Heddle",
   "description": "Tickets, Board und Posteingang der Heddle-Fabric in VS Code",
+  "icon": "media/heddle-icon.png",
+  "galleryBanner": {
+    "color": "#081419",
+    "theme": "dark"
+  },
   "version": "0.1.0",
   "publisher": "thilob97",
   "license": "MIT",
