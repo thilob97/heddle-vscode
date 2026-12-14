@@ -7,6 +7,8 @@ import DOMPurify from "dompurify";
 
 import {
   CHECK_WORDS,
+  criteriaEditable,
+  evidenceView,
   VERDICT_WORDS,
   actionBar,
   assigneeInitials,
@@ -42,6 +44,7 @@ interface StateMessage {
   eventsSupported: boolean;
   home: string;
   rendered: Rendered;
+  pipelineSteps: string[];
 }
 
 interface WebviewApi {
@@ -72,6 +75,11 @@ let historyPinned = true;
 let dirtyTimer: NodeJS.Timeout | undefined;
 const diffFiles = new Map<string, { diff?: string; error?: string }>();
 let mentionMatches: string[] = [];
+// Abnahmekriterien: offene Bestätigung und Eingaben überleben ein Neuzeichnen.
+let confirmOpen = "";
+let confirmNote = "";
+let criterionText = "";
+let criterionStep = "";
 let mentionIndex = 0;
 
 // ---------- Kleine DOM-Helfer ----------
@@ -225,6 +233,10 @@ function applyState(next: StateMessage): void {
     diffFiles.clear();
     lastHistorySignature = "";
     historyPinned = true;
+    confirmOpen = "";
+    confirmNote = "";
+    criterionText = "";
+    criterionStep = "";
   }
   if (next.error) {
     errorText.textContent = next.error;
@@ -480,6 +492,8 @@ function renderSide(ticket: Ticket, next: StateMessage): void {
   sideBox.append(checkState(ticket));
   sideBox.append(waits(ticket));
   sideBox.append(verdict(ticket));
+  const criteriaBox = criteria(ticket, next);
+  if (criteriaBox) sideBox.append(criteriaBox);
   sideBox.append(sessions(ticket));
   sideBox.append(attachments(ticket, next));
 
@@ -588,6 +602,139 @@ function verdict(ticket: Ticket): HTMLElement {
     details.append(el("summary", "", "Zusammenfassung"));
     details.append(el("p", "tk-markdown", value.summary));
     box.append(details);
+  }
+  return box;
+}
+
+function criteria(ticket: Ticket, next: StateMessage): HTMLElement | null {
+  const view = evidenceView(ticket.evidence ?? null, ticket.status);
+  const editable = criteriaEditable(ticket.status);
+  const has = Array.isArray(ticket.criteria) && ticket.criteria.length > 0;
+  if (!has && !editable) return null;
+  const box = el("div", "tk-field tk-criteria");
+  const head = el("div", "tk-criteria-head");
+  head.append(el("span", "tk-field-label", "Abnahmekriterien"));
+  if (view && view.total && !view.closed) {
+    head.append(el("span", `tk-badge ${view.acceptable ? "tk-pass" : "tk-stale"}`, `${view.met}/${view.total} belegt`));
+  }
+  box.append(head);
+  if (!has) {
+    box.append(el("span", "tk-muted", "Noch keine Kriterien. Ein Kriterium verweist auf einen Pipeline-Schritt oder wird manuell bestätigt."));
+  } else if (!view) {
+    box.append(el("span", "tk-muted", "Keine Karte (heddle zu alt?)."));
+  }
+  for (const item of view?.rows ?? []) {
+    const line = el("div", "tk-criterion");
+    line.dataset.criterion = item.id;
+    const top = el("div", "tk-criterion-top");
+    top.append(el("span", `tk-dot tk-${item.tone}`));
+    top.append(el("span", "tk-muted tk-criterion-id", item.id));
+    const label = el("span", "tk-criterion-text", item.text);
+    label.title = item.manual ? `${item.text} (manuell)` : `${item.text} · Schritt ${item.step ?? "—"}`;
+    top.append(label);
+    top.append(el("span", `tk-badge tk-${item.tone}`, item.word));
+    line.append(top);
+    const sub = el("div", "tk-criterion-sub");
+    const proof = el("span", "tk-muted tk-criterion-proof", item.manual ? `manuell · ${item.proof}` : item.proof);
+    proof.title = item.reason;
+    sub.append(proof);
+    if (item.canConfirm) {
+      const open = confirmOpen === item.id;
+      const toggle = button(open ? "Abbrechen" : "Bestätigen", "tk-link");
+      toggle.title = "Manuelles Kriterium auf dem aktuellen HEAD bestätigen (heddle criterion confirm)";
+      toggle.addEventListener("click", () => {
+        confirmOpen = open ? "" : item.id;
+        confirmNote = "";
+        rerender();
+        if (!open) (document.getElementById("tk-confirm-note") as HTMLInputElement | null)?.focus();
+      });
+      sub.append(toggle);
+    }
+    line.append(sub);
+    if (confirmOpen === item.id) {
+      const form = el("div", "tk-criterion-form");
+      const note = el("input", "tk-input") as HTMLInputElement;
+      note.id = "tk-confirm-note";
+      note.placeholder = "Was wurde geprüft?";
+      note.value = confirmNote;
+      const save = button("Speichern", "tk-button tk-primary");
+      save.disabled = !confirmNote.trim() || !!busy.confirmCriterion;
+      note.addEventListener("input", () => {
+        confirmNote = note.value;
+        save.disabled = !confirmNote.trim() || !!busy.confirmCriterion;
+      });
+      const submit = (): void => {
+        if (!confirmNote.trim()) return;
+        post({ type: "confirmCriterion", criterion: item.id, note: confirmNote });
+        confirmOpen = "";
+        confirmNote = "";
+      };
+      note.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          submit();
+        }
+      });
+      save.addEventListener("click", submit);
+      form.append(note, save);
+      line.append(form);
+    }
+    box.append(line);
+  }
+  if (view && !view.closed) {
+    const summary = el("div", "tk-criteria-summary");
+    summary.append(el("span", view.acceptable ? "tk-ok" : "tk-warn", view.summary));
+    if (view.head) summary.append(el("span", "tk-muted", `HEAD ${view.head}${view.dirty ? " · geändert" : ""}`));
+    box.append(summary);
+  }
+  if (editable) {
+    const form = el("div", "tk-criterion-add");
+    const input = el("input", "tk-input") as HTMLInputElement;
+    input.id = "tk-criterion-text";
+    input.placeholder = "Neues Abnahmekriterium …";
+    input.value = criterionText;
+    const select = el("select", "tk-select") as HTMLSelectElement;
+    select.title = "Beleg: Schritt aus .fabric/pipeline.json der Basis oder manuell";
+    for (const name of next.pipelineSteps ?? []) {
+      const option = el("option", "", `Schritt ${name}`);
+      option.value = name;
+      option.selected = name === criterionStep;
+      select.append(option);
+    }
+    const manual = el("option", "", "Manuell");
+    manual.value = "";
+    manual.selected = !criterionStep || !(next.pipelineSteps ?? []).includes(criterionStep);
+    select.append(manual);
+    const add = button("Hinzufügen", "tk-button");
+    add.disabled = !criterionText.trim() || !!busy.addCriterion;
+    input.addEventListener("input", () => {
+      criterionText = input.value;
+      add.disabled = !criterionText.trim() || !!busy.addCriterion;
+    });
+    select.addEventListener("change", () => {
+      criterionStep = select.value;
+    });
+    const submit = (): void => {
+      if (!criterionText.trim()) return;
+      post({ type: "addCriterion", text: criterionText, step: select.value });
+      criterionText = "";
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        submit();
+      }
+    });
+    add.addEventListener("click", submit);
+    const controls = el("div", "tk-row");
+    controls.append(select, add);
+    form.append(input, controls);
+    if (!(next.pipelineSteps ?? []).length) {
+      form.append(el("span", "tk-muted", "Keine Schritte gefunden (.fabric/pipeline.json im Repo); nur manuelle Kriterien möglich."));
+    }
+    box.append(form);
+  } else if (has && view && !view.closed) {
+    box.append(el("span", "tk-muted", "Ab „In Arbeit“ eingefroren; ändern nur per CLI mit --unlock --reason."));
   }
   return box;
 }

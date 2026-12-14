@@ -16,6 +16,12 @@ import {
   FORMULATE_COMMENT,
   acceptArgs,
   commentArgs,
+  criteriaEditable,
+  criterionAddArgs,
+  criterionConfirmArgs,
+  evidenceGate,
+  evidenceView,
+  pipelineStepNames,
   decideConfirmArgs,
   decideRejectArgs,
   diffArgs,
@@ -38,7 +44,7 @@ import {
   writeAction,
   type TicketMessage,
 } from "./ticketLogic";
-import type { Diff, EventRow, Roster, Ticket, TicketEntry } from "./types";
+import type { Diff, EventRow, Evidence, Roster, Ticket, TicketEntry } from "./types";
 
 const EMPTY_ROSTER: Roster = Object.freeze({
   team: "",
@@ -68,6 +74,7 @@ interface LoadedState {
   eventsSupported: boolean;
   home: string;
   rendered: Rendered;
+  pipelineSteps: string[];
 }
 
 function errorText(error: unknown): string {
@@ -148,6 +155,24 @@ const TICKET_CSS = `
 .tk-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; background: var(--vscode-descriptionForeground); }
 .tk-dot.tk-pass { background: var(--vscode-charts-green); }
 .tk-dot.tk-fail { background: var(--vscode-charts-red); }
+.tk-dot.tk-stale { background: var(--vscode-charts-yellow); }
+.tk-badge { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 18px; white-space: nowrap; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+.tk-badge.tk-pass { background: color-mix(in srgb, var(--vscode-charts-green) 22%, transparent); color: var(--vscode-charts-green); }
+.tk-badge.tk-stale { background: color-mix(in srgb, var(--vscode-charts-yellow) 22%, transparent); color: var(--vscode-charts-yellow); }
+.tk-badge.tk-fail { background: color-mix(in srgb, var(--vscode-charts-red) 22%, transparent); color: var(--vscode-charts-red); }
+.tk-criteria { gap: 6px; }
+.tk-criteria-head, .tk-criteria-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-criterion { display: flex; flex-direction: column; gap: 2px; }
+.tk-criterion-top, .tk-criterion-sub, .tk-criterion-form { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tk-criterion-sub, .tk-criterion-form { padding-left: 14px; }
+.tk-criterion-id { flex: none; width: 34px; }
+.tk-criterion-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-criterion-proof { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-criterion-form .tk-input, .tk-criterion-add .tk-select { flex: 1; min-width: 0; }
+.tk-criterion-add { display: flex; flex-direction: column; gap: 6px; }
+.tk-criteria-summary { font-size: 12px; }
+.tk-ok { color: var(--vscode-charts-green); }
+.tk-warn { color: var(--vscode-charts-yellow); }
 .tk-actions { display: flex; flex-wrap: wrap; gap: 8px; position: sticky; bottom: 0; padding: 8px 0; background: var(--vscode-editor-background); }
 .tk-file-list { display: flex; flex-direction: column; gap: 4px; }
 .tk-file { border: 1px solid var(--vscode-widget-border, #444); border-radius: 6px; overflow: hidden; }
@@ -256,6 +281,8 @@ export class TicketPanel implements vscode.Disposable {
   private readonly diffFiles = new Map<string, string>();
   private readonly diffErrors = new Map<string, string>();
   private proofUris: Record<string, string> = {};
+  private pipelineSteps: string[] = [];
+  private pipelineStepsFor = "";
   private attachmentTargets: string[] = [];
   private draftBody: string | null = null;
   private dirtyTitle = false;
@@ -342,6 +369,7 @@ export class TicketPanel implements vscode.Disposable {
         this.proofUris = {};
       }
       this.computeRendered();
+      if (criteriaEditable(this.ticket.status)) await this.loadPipelineSteps(this.ticket.repo ?? "");
       if (showDiff) await this.loadDiff(focusChanges);
       if (seq !== this.loading || this.disposed) return;
       this.panel.title = `${this.ticket.id} · ${this.ticket.title}`;
@@ -413,6 +441,7 @@ export class TicketPanel implements vscode.Disposable {
       eventsSupported: this.deps.state.eventsSupported,
       home: this.deps.state.home,
       rendered: this.rendered,
+      pipelineSteps: this.pipelineSteps,
     };
     this.send({ type: "state", ...state });
   }
@@ -624,6 +653,12 @@ export class TicketPanel implements vscode.Disposable {
         await this.run(action, ["attach", ticket.id, picked[0].fsPath, `--from=${from}`]);
         return;
       }
+      case "addCriterion":
+        await this.run(action, criterionAddArgs(ticket.id, message.text, message.step, from));
+        return;
+      case "confirmCriterion":
+        await this.run(action, criterionConfirmArgs(ticket.id, message.criterion, message.note, from));
+        return;
       case "decide": {
         const args =
           message.kind === "lesson"
@@ -733,15 +768,43 @@ export class TicketPanel implements vscode.Disposable {
       `Worktree: ${ticket.worktree || "—"}`,
       `Sessions: ${ticket.sessions?.length ?? 0}`,
     ].join(" · ");
-    const choice = await vscode.window.showWarningMessage(
-      `${ticket.id} abnehmen?`,
-      { modal: true, detail },
-      "Abnehmen",
-      "Nur PR öffnen",
-      "Abbrechen",
-    );
-    if (choice !== "Abnehmen" && choice !== "Nur PR öffnen") return;
-    const prOnly = choice === "Nur PR öffnen";
+    // Belege frisch lesen: ein Commit seit dem Laden macht sie veraltet.
+    const gate = evidenceGate(evidenceView(await this.freshEvidence(ticket), ticket.status));
+    let reason = "";
+    let prOnly = false;
+    if (gate.blocked) {
+      const choice = await vscode.window.showWarningMessage(
+        `${ticket.id}: Kriterien nicht belegt`,
+        {
+          modal: true,
+          detail: `Nicht belegt: ${gate.reasons.join(", ")}.\n${detail}\n\nTrotzdem abnehmen braucht einen Grund (heddle accept --force --reason); er steht als accept_forced im Verlauf.`,
+        },
+        "Trotzdem abnehmen…",
+        "Trotzdem nur PR öffnen…",
+        "Abbrechen",
+      );
+      if (choice !== "Trotzdem abnehmen…" && choice !== "Trotzdem nur PR öffnen…") return;
+      prOnly = choice === "Trotzdem nur PR öffnen…";
+      const typed = await vscode.window.showInputBox({
+        title: `${ticket.id} trotz offener Kriterien abnehmen`,
+        prompt: `Nicht belegt: ${gate.reasons.join(", ")}`,
+        placeHolder: "Grund, warum ohne vollständige Belege abgenommen wird",
+        ignoreFocusOut: true,
+        validateInput: (value) => (value.trim() ? null : "Ohne Grund nimmt heddle nicht ab."),
+      });
+      if (!typed?.trim()) return;
+      reason = typed.trim();
+    } else {
+      const choice = await vscode.window.showWarningMessage(
+        `${ticket.id} abnehmen?`,
+        { modal: true, detail },
+        "Abnehmen",
+        "Nur PR öffnen",
+        "Abbrechen",
+      );
+      if (choice !== "Abnehmen" && choice !== "Nur PR öffnen") return;
+      prOnly = choice === "Nur PR öffnen";
+    }
     this.busy.add(action);
     this.postBusy(action, true);
     try {
@@ -753,7 +816,7 @@ export class TicketPanel implements vscode.Disposable {
             cancellable: false,
           },
           () =>
-            this.deps.heddle.run(acceptArgs(ticket.id, { prOnly }), {
+            this.deps.heddle.run(acceptArgs(ticket.id, { prOnly, force: gate.blocked, reason }), {
               timeoutMs: TIMEOUTS.accept,
             }),
         ),
@@ -895,6 +958,32 @@ export class TicketPanel implements vscode.Disposable {
   private async openFile(file: string): Promise<void> {
     if (!this.allowedFiles().has(file)) return;
     await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file));
+  }
+
+  // ---------- Abnahmekriterien ----------
+
+  /** `heddle criterion list --json`; bei altem heddle die Karte aus `show`. */
+  private async freshEvidence(ticket: Ticket): Promise<Evidence | null> {
+    if (!Array.isArray(ticket.criteria) || ticket.criteria.length === 0) return null;
+    try {
+      return await this.deps.heddle.json<Evidence>(["criterion", "list", ticket.id, "--json"], {
+        timeoutMs: TIMEOUTS.read,
+      });
+    } catch {
+      return ticket.evidence ?? null;
+    }
+  }
+
+  /** Schritte aus `.fabric/pipeline.json` des Repos für die Auswahl beim Anlegen. */
+  private async loadPipelineSteps(repo: string): Promise<void> {
+    if (!repo || repo === this.pipelineStepsFor) return;
+    this.pipelineStepsFor = repo;
+    try {
+      const text = await fs.promises.readFile(path.join(repo, ".fabric", "pipeline.json"), "utf8");
+      this.pipelineSteps = pipelineStepNames(text);
+    } catch {
+      this.pipelineSteps = [];
+    }
   }
 
   // ---------- Diff ----------

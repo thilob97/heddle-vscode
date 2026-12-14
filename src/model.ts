@@ -5,6 +5,9 @@
 import type {
   Diff,
   EventRow,
+  Evidence,
+  EvidenceBlock,
+  EvidenceCriterion,
   InboxEntry,
   Roster,
   Ticket,
@@ -838,8 +841,14 @@ export function commentArgs(
 }
 
 /** `heddle accept`; mit `prOnly` entsteht nur der PR, der Merge bleibt aus. */
-export function acceptArgs(id: string, { prOnly = false }: { prOnly?: boolean } = {}): string[] {
-  return ["accept", id, ...(prOnly ? ["--pr-only"] : [])];
+export function acceptArgs(
+  id: string,
+  { prOnly = false, force = false, reason = "" }: { prOnly?: boolean; force?: boolean; reason?: string } = {},
+): string[] {
+  const args = ["accept", id, ...(prOnly ? ["--pr-only"] : [])];
+  const why = String(reason ?? "").trim();
+  if (force && why) args.push("--force", `--reason=${why}`);
+  return args;
 }
 
 /** Erste PR-Adresse aus der Ausgabe von `heddle accept`; leer, wenn keine. */
@@ -861,4 +870,152 @@ export function wakeArgs(id: string, name: string, from = "mensch", text = ""): 
   const args = ["wake", id, name, `--from=${from}`];
   if (text) args.push("--", text);
   return args;
+}
+
+// ---------- Abnahmekriterien (heddle criterion, heddle.evidence/1) ----------
+
+export const CRITERION_WORDS: Record<string, string> = {
+  met: "erfüllt",
+  open: "offen",
+  missed: "verfehlt",
+  stale: "veraltet",
+};
+
+export interface CriterionRow {
+  id: string;
+  text: string;
+  manual: boolean;
+  step: string | null;
+  state: string;
+  word: string;
+  tone: "pass" | "stale" | "fail";
+  proof: string;
+  reason: string;
+  canConfirm: boolean;
+}
+
+export interface EvidenceView {
+  rows: CriterionRow[];
+  met: number;
+  total: number;
+  acceptable: boolean;
+  closed: boolean;
+  noWorktree: boolean;
+  dirty: boolean;
+  head: string;
+  blocked: string[];
+  summary: string;
+}
+
+/** Kriterien dürfen ohne `--unlock` nur in Entwurf und Geplant entstehen. */
+export function criteriaEditable(status: string | null | undefined): boolean {
+  return status === "draft" || status === "todo";
+}
+
+/** `heddle criterion add`; ohne Schritt entsteht ein manuelles Kriterium. */
+export function criterionAddArgs(id: string, text: string, step = "", from = "mensch"): string[] {
+  return ["criterion", "add", id, `--from=${from}`, step ? `--step=${step}` : "--manual", "--", text.trim()];
+}
+
+/** `heddle criterion confirm` für ein manuelles Kriterium. */
+export function criterionConfirmArgs(id: string, criterion: string, note: string, from = "mensch"): string[] {
+  return ["criterion", "confirm", id, criterion, `--note=${note.trim()}`, `--from=${from}`];
+}
+
+/** Schrittnamen aus `.fabric/pipeline.json`; ungültiges JSON ergibt []. */
+export function pipelineStepNames(text: string | null | undefined): string[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(String(text ?? ""));
+  } catch {
+    return [];
+  }
+  const steps = (data as { steps?: unknown })?.steps;
+  if (!Array.isArray(steps)) return [];
+  const names: string[] = [];
+  for (const step of steps) {
+    const name = String((step as { name?: unknown })?.name ?? "").trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** Kurzform langer Gründe; der Tooltip zeigt den vollen Text. */
+export function shortCriterionReason(reason: string | null | undefined): string {
+  const text = String(reason ?? "");
+  if (text === "Prüfkommando weicht vom festgelegten ab") return "Kommando geändert";
+  if (/^Schritt .+ fehlt im Lauf$/.test(text)) return "fehlt im Lauf";
+  if (text === "Schritt übersprungen") return "übersprungen";
+  return text;
+}
+
+function criterionProof(item: EvidenceCriterion): string {
+  const proof = item.evidence;
+  if (item.kind === "manual") {
+    if (!proof?.confirmed_by) return "noch nicht bestätigt";
+    const at = item.state === "stale" ? ` @ ${String(proof.head ?? "").slice(0, 7)}` : "";
+    return `bestätigt von ${proof.confirmed_by}${at}`;
+  }
+  if (!proof?.run) return item.reason || "noch kein Prüflauf";
+  const parts = [`Lauf #${proof.run}`];
+  if (proof.exit !== null && proof.exit !== undefined) parts.push(`exit ${proof.exit}`);
+  if (item.state === "stale") parts.push(`@ ${String(proof.head ?? "").slice(0, 7)}`);
+  if (item.state === "missed" || item.state === "open") parts.push(shortCriterionReason(item.reason));
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** Blockadegrund als Kurzform wie in der CLI: „AC-2 offen“. */
+export function evidenceBlockText(block: EvidenceBlock): string {
+  if (block?.reason === "criterion") {
+    return `${block.criterion} ${CRITERION_WORDS[block.state ?? ""] ?? block.state}`;
+  }
+  return String(block?.text ?? block?.reason ?? "");
+}
+
+/** Ansicht der Karte; `null` bei fehlender oder fremder Karte. */
+export function evidenceView(data: Evidence | null | undefined, status = ""): EvidenceView | null {
+  if (!data || data.schema !== "heddle.evidence/1") return null;
+  const closed = Boolean(data.closed) || status === "done" || status === "dropped";
+  const blocks = Array.isArray(data.blocked_by) ? data.blocked_by : [];
+  const noWorktree = blocks.some((block) => block?.reason === "no_worktree");
+  const rows: CriterionRow[] = (Array.isArray(data.criteria) ? data.criteria : []).map((item) => {
+    const state = String(item?.state ?? "open");
+    const manual = item?.kind === "manual";
+    return {
+      id: String(item?.id ?? ""),
+      text: String(item?.text ?? ""),
+      manual,
+      step: item?.step ?? null,
+      state,
+      word: CRITERION_WORDS[state] ?? state,
+      tone: state === "met" ? "pass" : state === "stale" ? "stale" : "fail",
+      proof: closed ? (manual ? "manuell" : `Schritt ${item?.step ?? "—"}`) : criterionProof(item),
+      reason: String(item?.reason ?? ""),
+      canConfirm: !closed && manual && state !== "met" && !noWorktree,
+    };
+  });
+  const acceptable = closed || Boolean(data.acceptable);
+  const blocked = closed ? [] : blocks.map(evidenceBlockText).filter(Boolean);
+  return {
+    rows,
+    met: rows.filter((row) => row.state === "met").length,
+    total: rows.length,
+    acceptable,
+    closed,
+    noWorktree,
+    dirty: Boolean(data.tree_dirty),
+    head: String(data.head ?? "").slice(0, 7),
+    blocked,
+    summary: closed
+      ? "Ticket abgeschlossen; Belege werden nicht mehr ausgewertet."
+      : acceptable
+        ? "Alle Kriterien belegt."
+        : `Abnahme blockiert: ${blocked.join(", ")}.`,
+  };
+}
+
+/** Abnahme-Sperre aus den Kriterien; ohne Karte ist sie offen. */
+export function evidenceGate(view: EvidenceView | null): { blocked: boolean; reasons: string[] } {
+  if (!view || view.closed || view.acceptable) return { blocked: false, reasons: [] };
+  return { blocked: true, reasons: view.blocked };
 }
