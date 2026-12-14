@@ -35,6 +35,8 @@ export type TicketMessage =
   | { type: "openExternal"; url: string }
   | { type: "openFile"; path: string }
   | { type: "decide"; kind: "decision" | "lesson"; proposal: string; accept: boolean }
+  | { type: "addCriterion"; text: string; step: string }
+  | { type: "confirmCriterion"; criterion: string; note: string }
   | { type: "dirty"; body: string }
   | { type: "draft"; requestId: number; body: string; title: string };
 
@@ -92,6 +94,18 @@ export function parseTicketMessage(raw: unknown): TicketMessage | null {
     }
     case "accept":
       return { type, prOnly: message.prOnly === true };
+    case "addCriterion": {
+      const value = text(message.text);
+      const step = text(message.step) ?? "";
+      if (value === null || !value.trim() || !/^[^\s-][^\s]*$|^$/.test(step)) return null;
+      return { type, text: value, step };
+    }
+    case "confirmCriterion": {
+      const criterion = text(message.criterion);
+      const note = text(message.note);
+      if (criterion === null || note === null || !/^AC-\d+$/.test(criterion) || !note.trim()) return null;
+      return { type, criterion, note };
+    }
     case "reject": {
       const feedback = text(message.feedback);
       return feedback === null ? null : { type, feedback };
@@ -223,6 +237,8 @@ export function writeAction(message: TicketMessage): string | null {
     case "wake":
     case "attach":
     case "decide":
+    case "addCriterion":
+    case "confirmCriterion":
       return message.type;
     default:
       return null;

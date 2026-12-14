@@ -146,6 +146,10 @@ export interface Ticket {
   checks: CheckState | null;
   verdict: Verdict | null;
   comments: Comment[];
+  /** Festgelegte Abnahmekriterien (heddle criterion); fehlt bei älterem heddle. */
+  criteria?: unknown[];
+  /** Ausgewertete Karte aus `show --json` (heddle.evidence/1). */
+  evidence?: Evidence | null;
   decision_proposals?: DecisionProposal[];
   lesson_proposals?: DecisionProposal[];
 }
@@ -275,4 +279,48 @@ export interface ConfigValue {
   key: string;
   value: string;
   source: string;
+}
+
+/** Beleg eines Kriteriums in `heddle.evidence/1`. */
+export interface EvidenceProof {
+  run?: number;
+  head?: string;
+  step_state?: string | null;
+  exit?: number | null;
+  duration_ms?: number | null;
+  confirmed_by?: string;
+  at?: number;
+  note?: string;
+}
+
+export interface EvidenceCriterion {
+  id: string;
+  text: string;
+  kind: "step" | "manual";
+  step: string | null;
+  command: string | null;
+  rev: number;
+  state: "open" | "met" | "missed" | "stale" | string;
+  reason: string;
+  evidence: EvidenceProof | null;
+}
+
+export interface EvidenceBlock {
+  reason: string;
+  criterion?: string;
+  state?: string;
+  text: string;
+}
+
+/** Karte aus `heddle show --json` (Feld `evidence`) bzw. `heddle criterion list --json`. */
+export interface Evidence {
+  schema: string;
+  ticket: string;
+  status: string;
+  head: string | null;
+  tree_dirty: boolean;
+  closed?: boolean;
+  acceptable: boolean;
+  blocked_by: EvidenceBlock[];
+  criteria: EvidenceCriterion[];
 }

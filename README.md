@@ -21,6 +21,12 @@ Datenbankverbindung. Damit läuft sie auch in Remote-Fenstern und unter Windows.
 - **Änderungen und Abnahme**: Diff mit Dateien, Commits und Nachweisen;
   „Abnehmen“ wird erst nach dem Ansehen der Änderungen für den aktuellen HEAD
   aktiv. Ebenso Zurückweisen mit Feedback und Verwerfen mit Grund.
+- **Abnahmekriterien mit Belegen** im Ticket-Detail (heddle mit
+  `heddle criterion`): je Kriterium Zustand (erfüllt, offen, verfehlt,
+  veraltet) und Beleg aus `heddle show --json` (`evidence`), „Bestätigen“ mit
+  Notiz für manuelle Kriterien, Anlegen in Entwurf und Geplant (Schritt aus
+  `.fabric/pipeline.json` oder manuell). Sind Kriterien offen, fragt
+  „Abnehmen“ nach einem Grund und ruft `heddle accept --force --reason`.
 - **Neues Ticket** als Webview: Satz, Vorlage oder GitHub-Issue, Repo-Auswahl
   und die Option, den Orchestrator sofort ausformulieren zu lassen.
 - **Prüfen, Verteilen, Wecken, Worktree/Repo öffnen** über Panel und
