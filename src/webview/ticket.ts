@@ -619,7 +619,7 @@ function criteria(ticket: Ticket, next: StateMessage): HTMLElement | null {
   }
   box.append(head);
   if (!has) {
-    box.append(el("span", "tk-muted", "Noch keine Kriterien. Ein Kriterium verweist auf einen Pipeline-Schritt oder wird manuell bestätigt."));
+    box.append(el("span", "tk-muted", "Noch keine Kriterien. Pflicht vor dem Verteilen: Der Orchestrator legt sie beim Ausformulieren an, je Punkt der Checkliste ein Kriterium."));
   } else if (!view) {
     box.append(el("span", "tk-muted", "Keine Karte (heddle zu alt?)."));
   }
